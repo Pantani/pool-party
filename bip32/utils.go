@@ -17,7 +17,9 @@ var (
 	curve       = btcutil.Secp256k1()
 	curveParams = curve.Params()
 
-	// BitcoinBase58Encoding is the encoding used for bitcoin addresses
+	// BitcoinBase58Encoding is the encoding used for bitcoin addresses.
+	//
+	// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.
 	BitcoinBase58Encoding = basen.NewEncoding("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
 )
 
@@ -189,9 +191,7 @@ func validateChildPublicKey(key []byte) error {
 	return nil
 }
 
-//
 // Numerical
-//
 func uint32Bytes(i uint32) []byte {
 	b := make([]byte, 4)
 	binary.BigEndian.PutUint32(b, i)

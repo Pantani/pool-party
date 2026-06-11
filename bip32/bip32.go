@@ -10,40 +10,60 @@ import (
 
 const (
 	// FirstHardenedChild is the index of the firxt "harded" child key as per the
-	// bip32 spec
+	// bip32 spec.
+	//
+	// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.
 	FirstHardenedChild = uint32(0x80000000)
 
-	// PublicKeyCompressedLength is the byte count of a compressed public key
+	// PublicKeyCompressedLength is the byte count of a compressed public key.
+	//
+	// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.
 	PublicKeyCompressedLength = 33
 )
 
 var (
-	// PrivateWalletVersion is the version flag for serialized private keys
+	// PrivateWalletVersion is the version flag for serialized private keys.
+	//
+	// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.
 	PrivateWalletVersion, _ = hex.DecodeString("0488ADE4")
 
-	// PublicWalletVersion is the version flag for serialized private keys
+	// PublicWalletVersion is the version flag for serialized private keys.
+	//
+	// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.
 	PublicWalletVersion, _ = hex.DecodeString("0488B21E")
 
 	// ErrSerializedKeyWrongSize is returned when trying to deserialize a key that
-	// has an incorrect length
+	// has an incorrect length.
+	//
+	// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.
 	ErrSerializedKeyWrongSize = errors.New("serialized keys should by exactly 82 bytes")
 
 	// ErrHardnedChildPublicKey is returned when trying to create a harded child
-	// of the public key
+	// of the public key.
+	//
+	// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.
 	ErrHardnedChildPublicKey = errors.New("can't create hardened child for public key")
 
 	// ErrInvalidChecksum is returned when deserializing a key with an incorrect
-	// checksum
+	// checksum.
+	//
+	// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.
 	ErrInvalidChecksum = errors.New("checksum doesn't match")
 
-	// ErrInvalidPrivateKey is returned when a derived private key is invalid
+	// ErrInvalidPrivateKey is returned when a derived private key is invalid.
+	//
+	// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.
 	ErrInvalidPrivateKey = errors.New("invalid private key")
 
-	// ErrInvalidPublicKey is returned when a derived public key is invalid
+	// ErrInvalidPublicKey is returned when a derived public key is invalid.
+	//
+	// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.
 	ErrInvalidPublicKey = errors.New("invalid public key")
 )
 
-// Key represents a bip32 extended key
+// Key represents a bip32 extended key.
+//
+// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.ExtendedKey.
 type Key struct {
 	Key         []byte // 33 bytes
 	Version     []byte // 4 bytes
@@ -54,7 +74,9 @@ type Key struct {
 	IsPrivate   bool   // unserialized
 }
 
-// NewMasterKey creates a new master extended key from a seed
+// NewMasterKey creates a new master extended key from a seed.
+//
+// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.NewMaster.
 func NewMasterKey(seed []byte) (*Key, error) {
 	// Generate key and chaincode
 	h := hmac.New(sha512.New, []byte("Bitcoin seed"))
@@ -88,7 +110,9 @@ func NewMasterKey(seed []byte) (*Key, error) {
 	return key, nil
 }
 
-// NewChildKey derives a child key from a given parent as outlined by bip32
+// NewChildKey derives a child key from a given parent as outlined by bip32.
+//
+// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.ExtendedKey.Derive.
 func (key *Key) NewChildKey(childIdx uint32) (*Key, error) {
 	// Fail early if trying to create hardned child from public key
 	if !key.IsPrivate && childIdx >= FirstHardenedChild {
@@ -171,8 +195,10 @@ func (key *Key) getIntermediary(childIdx uint32) ([]byte, error) {
 	return h.Sum(nil), nil
 }
 
-// PublicKey returns the public version of key or return a copy
-// The 'Neuter' function from the bip32 spec
+// PublicKey returns the public version of key or return a copy.
+// The 'Neuter' function from the bip32 spec.
+//
+// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.ExtendedKey.Neuter.
 func (key *Key) PublicKey() *Key {
 	keyBytes := key.Key
 
@@ -191,7 +217,10 @@ func (key *Key) PublicKey() *Key {
 	}
 }
 
-// Serialize a Key to a 78 byte byte slice
+// Serialize a Key to a 78 byte byte slice.
+//
+// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.ExtendedKey.String
+// for encoded extended keys.
 func (key *Key) Serialize() ([]byte, error) {
 	// Private keys should be prepended with a single null byte
 	keyBytes := key.Key
@@ -217,7 +246,9 @@ func (key *Key) Serialize() ([]byte, error) {
 	return serializedKey, nil
 }
 
-// B58Serialize encodes the Key in the standard Bitcoin base58 encoding
+// B58Serialize encodes the Key in the standard Bitcoin base58 encoding.
+//
+// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.ExtendedKey.String.
 func (key *Key) B58Serialize() string {
 	serializedKey, err := key.Serialize()
 	if err != nil {
@@ -227,12 +258,17 @@ func (key *Key) B58Serialize() string {
 	return base58Encode(serializedKey)
 }
 
-// String encodes the Key in the standard Bitcoin base58 encoding
+// String encodes the Key in the standard Bitcoin base58 encoding.
+//
+// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.ExtendedKey.String.
 func (key *Key) String() string {
 	return key.B58Serialize()
 }
 
-// Deserialize a byte slice into a Key
+// Deserialize a byte slice into a Key.
+//
+// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.NewKeyFromString for
+// extended keys encoded as strings.
 func Deserialize(data []byte) (*Key, error) {
 	if len(data) != 82 {
 		return nil, ErrSerializedKeyWrongSize
@@ -267,7 +303,9 @@ func Deserialize(data []byte) (*Key, error) {
 	return key, nil
 }
 
-// B58Deserialize deserializes a Key encoded in base58 encoding
+// B58Deserialize deserializes a Key encoded in base58 encoding.
+//
+// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain.NewKeyFromString.
 func B58Deserialize(data string) (*Key, error) {
 	b, err := base58Decode(data)
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha512"
 	"encoding/hex"
+	"sync"
 	"testing"
 
 	"golang.org/x/crypto/pbkdf2"
@@ -19,6 +20,78 @@ type vector struct {
 
 func TestGetWordList(t *testing.T) {
 	assertEqualStringSlices(t, wordlists.English, GetWordList())
+}
+
+func TestGetWordListReturnsCopy(t *testing.T) {
+	t.Cleanup(func() {
+		SetWordList(wordlists.English)
+	})
+
+	words := GetWordList()
+	words[0] = "mutated"
+
+	got := GetWordList()
+	assertEqualString(t, "abandon", got[0])
+}
+
+func TestSetWordListCopiesInput(t *testing.T) {
+	t.Cleanup(func() {
+		SetWordList(wordlists.English)
+	})
+
+	words := append([]string(nil), wordlists.English...)
+	SetWordList(words)
+	words[0] = "mutated"
+
+	got := GetWordList()
+	assertEqualString(t, "abandon", got[0])
+
+	idx, ok := GetWordIndex("abandon")
+	assertTrue(t, ok)
+	assertEqual(t, idx, 0)
+
+	_, ok = GetWordIndex("mutated")
+	assertFalse(t, ok)
+}
+
+func TestWordListConcurrentAccessIsRaceSafe(t *testing.T) {
+	t.Cleanup(func() {
+		SetWordList(wordlists.English)
+	})
+
+	alternate := append([]string(nil), wordlists.English...)
+	alternate[0], alternate[1] = alternate[1], alternate[0]
+	wordLists := [][]string{
+		wordlists.English,
+		alternate,
+	}
+	entropy := make([]byte, 16)
+	mnemonic := "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func(offset int) {
+			defer wg.Done()
+			for j := 0; j < 1000; j++ {
+				SetWordList(wordLists[(offset+j)%len(wordLists)])
+			}
+		}(i)
+	}
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 1000; j++ {
+				_, _ = NewMnemonic(entropy)
+				_, _ = EntropyFromMnemonic(mnemonic)
+				_, _ = MnemonicToByteArray(mnemonic)
+				_ = GetWordList()
+				_, _ = GetWordIndex("abandon")
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func TestGetWordIndex(t *testing.T) {
