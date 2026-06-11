@@ -23,12 +23,18 @@ The project was audited with the local harness flow for crypto correctness, depe
 - Removed derived extended key material from internal error log parameters.
 - Added BIP39 NFKD normalization for mnemonic seed derivation.
 - Added `bip39.NewSeedLegacy` and upgrade notes for recovering older non-normalized non-ASCII seed derivations.
+- Replaced the legacy internal `bip32` implementation with a compatibility wrapper around `github.com/btcsuite/btcd/btcutil/hdkeychain`.
+- Removed old Factom-era BIP32 helper dependencies.
+- Moved private-key exporting APIs behind explicit names while keeping public address-only APIs as the safe path.
+- Added race-safe BIP39 wordlist access with defensive copies for package-global wordlist configuration.
+- Added validation for malformed custom BIP39 wordlists.
+- Added JSON regression tests for public response redaction and current private response compatibility.
+- Confirmed GitHub Actions CI runs tests, vet, and race tests.
 
 ## Remaining Risks
 
-- `bip32/` still contains an internal historical implementation that uses old Factom-era base58/curve helpers. It is covered by BIP32 vectors, but it should be replaced or deprecated in a focused follow-up.
-- `Address.Privkey`, `Account.Key`, `Account.External`, `Account.Masterkey`, and `Account.PrivateKey` remain available for backward compatibility. Prefer public APIs unless private key export is required.
-- BIP39 wordlist state is still package-global and mutable. A follow-up should validate custom wordlists, return copies, and add race coverage.
+- `bip32/` remains available as a compatibility package. Prefer using `hdkeychain` directly for new BIP32 code.
+- `Address.Privkey`, `Account.Key`, `Account.External`, `Account.Masterkey`, and `Account.PrivateKey` remain available through explicit private-key exporting APIs. Prefer public APIs unless private key export is required.
 - Secure memory wiping and encrypted storage are out of scope for this package.
 
 ## Verification
@@ -42,3 +48,12 @@ rtk go test -race ./...
 ```
 
 All passed in the local workspace.
+
+Additional verification for the `bip32` compatibility wrapper:
+
+```bash
+rtk go test -mod=readonly ./bip32
+rtk go doc ./bip32
+```
+
+Both passed in the local workspace.

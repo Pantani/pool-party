@@ -1,277 +1,212 @@
 package bip32
 
 import (
-	"bytes"
-	"crypto/hmac"
-	"crypto/sha512"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
+
+	"github.com/btcsuite/btcd/btcutil/base58"
+	"github.com/btcsuite/btcd/btcutil/hdkeychain"
+	"github.com/btcsuite/btcd/chaincfg"
 )
 
 const (
-	// FirstHardenedChild is the index of the firxt "harded" child key as per the
-	// bip32 spec
+	// FirstHardenedChild is the index of the first hardened child key as per the
+	// BIP32 spec.
 	FirstHardenedChild = uint32(0x80000000)
 
-	// PublicKeyCompressedLength is the byte count of a compressed public key
+	// PublicKeyCompressedLength is the byte count of a compressed public key.
 	PublicKeyCompressedLength = 33
 )
 
 var (
-	// PrivateWalletVersion is the version flag for serialized private keys
+	// PrivateWalletVersion is the version flag for serialized private keys.
 	PrivateWalletVersion, _ = hex.DecodeString("0488ADE4")
 
-	// PublicWalletVersion is the version flag for serialized private keys
+	// PublicWalletVersion is the version flag for serialized public keys.
 	PublicWalletVersion, _ = hex.DecodeString("0488B21E")
 
 	// ErrSerializedKeyWrongSize is returned when trying to deserialize a key that
-	// has an incorrect length
+	// has an incorrect length.
 	ErrSerializedKeyWrongSize = errors.New("serialized keys should by exactly 82 bytes")
 
-	// ErrHardnedChildPublicKey is returned when trying to create a harded child
-	// of the public key
+	// ErrHardnedChildPublicKey is returned when trying to create a hardened child
+	// of the public key.
 	ErrHardnedChildPublicKey = errors.New("can't create hardened child for public key")
 
 	// ErrInvalidChecksum is returned when deserializing a key with an incorrect
-	// checksum
+	// checksum.
 	ErrInvalidChecksum = errors.New("checksum doesn't match")
 
-	// ErrInvalidPrivateKey is returned when a derived private key is invalid
+	// ErrInvalidPrivateKey is returned when a derived private key is invalid.
 	ErrInvalidPrivateKey = errors.New("invalid private key")
 
-	// ErrInvalidPublicKey is returned when a derived public key is invalid
+	// ErrInvalidPublicKey is returned when a derived public key is invalid.
 	ErrInvalidPublicKey = errors.New("invalid public key")
+
+	// BitcoinBase58Encoding is the encoding used for Bitcoin extended keys.
+	BitcoinBase58Encoding = Base58Encoding{}
 )
 
-// Key represents a bip32 extended key
+// Base58Encoding provides the small subset of the old base58 encoding surface
+// exposed by this package, backed by btcsuite's current base58 implementation.
+type Base58Encoding struct{}
+
+// EncodeToString encodes data in Bitcoin base58.
+func (Base58Encoding) EncodeToString(data []byte) string {
+	return base58.Encode(data)
+}
+
+// DecodeString decodes data from Bitcoin base58.
+func (Base58Encoding) DecodeString(data string) ([]byte, error) {
+	decoded := base58.Decode(data)
+	if len(decoded) == 0 && data != "" {
+		return nil, errors.New("invalid base58 string")
+	}
+	return decoded, nil
+}
+
+// Key represents a BIP32 extended key.
 type Key struct {
-	Key         []byte // 33 bytes
+	Key         []byte // 32 bytes for private keys, 33 bytes for public keys
 	Version     []byte // 4 bytes
 	ChildNumber []byte // 4 bytes
 	FingerPrint []byte // 4 bytes
 	ChainCode   []byte // 32 bytes
-	Depth       byte   // 1 bytes
-	IsPrivate   bool   // unserialized
+	Depth       byte   // 1 byte
+	IsPrivate   bool
 }
 
-// NewMasterKey creates a new master extended key from a seed
+// NewMasterKey creates a new master extended key from a seed.
 func NewMasterKey(seed []byte) (*Key, error) {
-	// Generate key and chaincode
-	h := hmac.New(sha512.New, []byte("Bitcoin seed"))
-	_, err := h.Write(seed)
+	extended, err := hdkeychain.NewMaster(seed, &chaincfg.MainNetParams)
 	if err != nil {
-		return nil, err
+		return nil, mapHDKeyError(err)
 	}
-	intermediary := h.Sum(nil)
-
-	// Split it into our key and chain code
-	keyBytes := intermediary[:32]
-	chainCode := intermediary[32:]
-
-	// Validate key
-	err = validatePrivateKey(keyBytes)
-	if err != nil {
-		return nil, err
-	}
-
-	// Create the key struct
-	key := &Key{
-		Version:     PrivateWalletVersion,
-		ChainCode:   chainCode,
-		Key:         keyBytes,
-		Depth:       0x0,
-		ChildNumber: []byte{0x00, 0x00, 0x00, 0x00},
-		FingerPrint: []byte{0x00, 0x00, 0x00, 0x00},
-		IsPrivate:   true,
-	}
-
-	return key, nil
+	return keyFromExtendedKey(extended)
 }
 
-// NewChildKey derives a child key from a given parent as outlined by bip32
+// NewChildKey derives a child key from a given parent as outlined by BIP32.
 func (key *Key) NewChildKey(childIdx uint32) (*Key, error) {
-	// Fail early if trying to create hardned child from public key
-	if !key.IsPrivate && childIdx >= FirstHardenedChild {
-		return nil, ErrHardnedChildPublicKey
-	}
-
-	intermediary, err := key.getIntermediary(childIdx)
+	extended, err := key.extendedKey().Derive(childIdx)
 	if err != nil {
-		return nil, err
+		return nil, mapHDKeyError(err)
 	}
-
-	// Create child Key with data common to all both scenarios
-	childKey := &Key{
-		ChildNumber: uint32Bytes(childIdx),
-		ChainCode:   intermediary[32:],
-		Depth:       key.Depth + 1,
-		IsPrivate:   key.IsPrivate,
-	}
-
-	// Bip32 CKDpriv
-	if key.IsPrivate {
-		childKey.Version = PrivateWalletVersion
-		fingerprint, err := hash160(publicKeyForPrivateKey(key.Key))
-		if err != nil {
-			return nil, err
-		}
-		childKey.FingerPrint = fingerprint[:4]
-		childKey.Key = addPrivateKeys(intermediary[:32], key.Key)
-
-		// Validate key
-		err = validatePrivateKey(childKey.Key)
-		if err != nil {
-			return nil, err
-		}
-		// Bip32 CKDpub
-	} else {
-		keyBytes := publicKeyForPrivateKey(intermediary[:32])
-
-		// Validate key
-		err := validateChildPublicKey(keyBytes)
-		if err != nil {
-			return nil, err
-		}
-
-		childKey.Version = PublicWalletVersion
-		fingerprint, err := hash160(key.Key)
-		if err != nil {
-			return nil, err
-		}
-		childKey.FingerPrint = fingerprint[:4]
-		childKey.Key = addPublicKeys(keyBytes, key.Key)
-	}
-
-	return childKey, nil
+	return keyFromExtendedKey(extended)
 }
 
-func (key *Key) getIntermediary(childIdx uint32) ([]byte, error) {
-	// Get intermediary to create key and chaincode from
-	// Hardened children are based on the private key
-	// NonHardened children are based on the public key
-	childIndexBytes := uint32Bytes(childIdx)
-
-	var data []byte
-	if childIdx >= FirstHardenedChild {
-		data = append([]byte{0x0}, key.Key...)
-	} else {
-		if key.IsPrivate {
-			data = publicKeyForPrivateKey(key.Key)
-		} else {
-			data = key.Key
-		}
-	}
-	data = append(data, childIndexBytes...)
-
-	h := hmac.New(sha512.New, key.ChainCode)
-	_, err := h.Write(data)
-	if err != nil {
-		return nil, err
-	}
-	return h.Sum(nil), nil
-}
-
-// PublicKey returns the public version of key or return a copy
-// The 'Neuter' function from the bip32 spec
+// PublicKey returns the public version of key or a public key copy.
 func (key *Key) PublicKey() *Key {
-	keyBytes := key.Key
-
-	if key.IsPrivate {
-		keyBytes = publicKeyForPrivateKey(keyBytes)
+	extended, err := key.extendedKey().Neuter()
+	if err != nil {
+		return nil
 	}
-
-	return &Key{
-		Version:     PublicWalletVersion,
-		Key:         keyBytes,
-		Depth:       key.Depth,
-		ChildNumber: key.ChildNumber,
-		FingerPrint: key.FingerPrint,
-		ChainCode:   key.ChainCode,
-		IsPrivate:   false,
+	public, err := keyFromExtendedKey(extended)
+	if err != nil {
+		return nil
 	}
+	return public
 }
 
-// Serialize a Key to a 78 byte byte slice
+// Serialize returns a serialized extended key with its checksum.
 func (key *Key) Serialize() ([]byte, error) {
-	// Private keys should be prepended with a single null byte
-	keyBytes := key.Key
-	if key.IsPrivate {
-		keyBytes = append([]byte{0x0}, keyBytes...)
-	}
-
-	// Write fields to buffer in order
-	buffer := new(bytes.Buffer)
-	buffer.Write(key.Version)
-	buffer.WriteByte(key.Depth)
-	buffer.Write(key.FingerPrint)
-	buffer.Write(key.ChildNumber)
-	buffer.Write(key.ChainCode)
-	buffer.Write(keyBytes)
-
-	// Append the standard doublesha256 checksum
-	serializedKey, err := addChecksumToBytes(buffer.Bytes())
-	if err != nil {
-		return nil, err
-	}
-
-	return serializedKey, nil
+	return base58.Decode(key.String()), nil
 }
 
-// B58Serialize encodes the Key in the standard Bitcoin base58 encoding
+// B58Serialize encodes the Key in the standard Bitcoin base58 encoding.
 func (key *Key) B58Serialize() string {
-	serializedKey, err := key.Serialize()
-	if err != nil {
-		return ""
-	}
-
-	return base58Encode(serializedKey)
+	return key.String()
 }
 
-// String encodes the Key in the standard Bitcoin base58 encoding
+// String encodes the Key in the standard Bitcoin base58 encoding.
 func (key *Key) String() string {
-	return key.B58Serialize()
+	return key.extendedKey().String()
 }
 
-// Deserialize a byte slice into a Key
+// Deserialize converts a serialized extended key with checksum into a Key.
 func Deserialize(data []byte) (*Key, error) {
 	if len(data) != 82 {
 		return nil, ErrSerializedKeyWrongSize
 	}
-	var key = &Key{}
-	key.Version = data[0:4]
-	key.Depth = data[4]
-	key.FingerPrint = data[5:9]
-	key.ChildNumber = data[9:13]
-	key.ChainCode = data[13:45]
-
-	if data[45] == byte(0) {
-		key.IsPrivate = true
-		key.Key = data[46:78]
-	} else {
-		key.IsPrivate = false
-		key.Key = data[45:78]
-	}
-
-	// validate checksum
-	cs1, err := checksum(data[0 : len(data)-4])
-	if err != nil {
-		return nil, err
-	}
-
-	cs2 := data[len(data)-4:]
-	for i := range cs1 {
-		if cs1[i] != cs2[i] {
-			return nil, ErrInvalidChecksum
-		}
-	}
-	return key, nil
+	return B58Deserialize(base58.Encode(data))
 }
 
-// B58Deserialize deserializes a Key encoded in base58 encoding
+// B58Deserialize deserializes a Key encoded in base58 encoding.
 func B58Deserialize(data string) (*Key, error) {
-	b, err := base58Decode(data)
+	extended, err := hdkeychain.NewKeyFromString(data)
 	if err != nil {
-		return nil, err
+		return nil, mapHDKeyError(err)
 	}
-	return Deserialize(b)
+	return keyFromExtendedKey(extended)
+}
+
+func (key *Key) extendedKey() *hdkeychain.ExtendedKey {
+	return hdkeychain.NewExtendedKey(
+		copyBytes(key.Version),
+		copyBytes(key.Key),
+		copyBytes(key.ChainCode),
+		copyBytes(key.FingerPrint),
+		uint8(key.Depth),
+		uint32FromBytes(key.ChildNumber),
+		key.IsPrivate,
+	)
+}
+
+func keyFromExtendedKey(extended *hdkeychain.ExtendedKey) (*Key, error) {
+	var keyBytes []byte
+	if extended.IsPrivate() {
+		privateKey, err := extended.ECPrivKey()
+		if err != nil {
+			return nil, mapHDKeyError(err)
+		}
+		keyBytes = privateKey.Serialize()
+	} else {
+		publicKey, err := extended.ECPubKey()
+		if err != nil {
+			return nil, mapHDKeyError(err)
+		}
+		keyBytes = publicKey.SerializeCompressed()
+	}
+
+	return &Key{
+		Key:         copyBytes(keyBytes),
+		Version:     copyBytes(extended.Version()),
+		ChildNumber: uint32Bytes(extended.ChildIndex()),
+		FingerPrint: uint32Bytes(extended.ParentFingerprint()),
+		ChainCode:   copyBytes(extended.ChainCode()),
+		Depth:       byte(extended.Depth()),
+		IsPrivate:   extended.IsPrivate(),
+	}, nil
+}
+
+func mapHDKeyError(err error) error {
+	switch {
+	case errors.Is(err, hdkeychain.ErrDeriveHardFromPublic):
+		return ErrHardnedChildPublicKey
+	case errors.Is(err, hdkeychain.ErrBadChecksum):
+		return ErrInvalidChecksum
+	case errors.Is(err, hdkeychain.ErrInvalidKeyLen):
+		return ErrSerializedKeyWrongSize
+	default:
+		return err
+	}
+}
+
+func copyBytes(data []byte) []byte {
+	return append([]byte(nil), data...)
+}
+
+func uint32Bytes(i uint32) []byte {
+	b := make([]byte, 4)
+	binary.BigEndian.PutUint32(b, i)
+	return b
+}
+
+func uint32FromBytes(data []byte) uint32 {
+	if len(data) >= 4 {
+		return binary.BigEndian.Uint32(data[len(data)-4:])
+	}
+	var padded [4]byte
+	copy(padded[4-len(data):], data)
+	return binary.BigEndian.Uint32(padded[:])
 }

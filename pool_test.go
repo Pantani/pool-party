@@ -10,10 +10,10 @@ import (
 
 const testMnemonic = "rent slogan lemon nerve soup annual depend shift olympic similar bounce wait often fury slush fish crazy bring police level economy crush can energy"
 
-func TestPoolGenerateAddressPoolRequiresMnemonic(t *testing.T) {
+func TestPoolGeneratePrivateAddressPoolRequiresMnemonic(t *testing.T) {
 	pool := NewPool(bip44.Ethereum)
 
-	addresses, err := pool.GenerateAddressPool(0, 1)
+	addresses, err := pool.GeneratePrivateAddressPool(0, 1)
 
 	if err == nil {
 		t.Fatal("expected an error for an empty mnemonic")
@@ -23,12 +23,12 @@ func TestPoolGenerateAddressPoolRequiresMnemonic(t *testing.T) {
 	}
 }
 
-func TestPoolGenerateAddressPoolReturnsDeterministicAddress(t *testing.T) {
+func TestPoolGeneratePrivateAddressPoolReturnsDeterministicAddress(t *testing.T) {
 	pool := NewPoolWithSecret(bip44.Ethereum, testMnemonic, "")
 
-	addresses, err := pool.GenerateAddressPool(0, 1)
+	addresses, err := pool.GeneratePrivateAddressPool(0, 1)
 	if err != nil {
-		t.Fatalf("GenerateAddressPool returned error: %v", err)
+		t.Fatalf("GeneratePrivateAddressPool returned error: %v", err)
 	}
 	if len(addresses) != 1 {
 		t.Fatalf("expected 1 address, got %d", len(addresses))
@@ -41,7 +41,7 @@ func TestPoolGenerateAddressPoolReturnsDeterministicAddress(t *testing.T) {
 	}
 }
 
-func TestPoolGenerateAddressPoolRejectsNegativeRanges(t *testing.T) {
+func TestPoolGeneratePrivateAddressPoolRejectsNegativeRanges(t *testing.T) {
 	pool := NewPoolWithSecret(bip44.Ethereum, testMnemonic, "")
 
 	for _, tc := range []struct {
@@ -53,7 +53,7 @@ func TestPoolGenerateAddressPoolRejectsNegativeRanges(t *testing.T) {
 		{name: "negative length", start: 0, length: -1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			addresses, err := pool.GenerateAddressPool(tc.start, tc.length)
+			addresses, err := pool.GeneratePrivateAddressPool(tc.start, tc.length)
 			if err == nil {
 				t.Fatal("expected invalid range error")
 			}

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
+	"sync"
 
 	"github.com/tyler-smith/go-bip39/wordlists"
 	"golang.org/x/crypto/pbkdf2"
@@ -49,6 +50,8 @@ var (
 
 	// wordMap is a reverse lookup map for wordList
 	wordMap map[string]int
+
+	wordListMu sync.RWMutex
 )
 
 var (
@@ -66,31 +69,62 @@ var (
 
 	// ErrChecksumIncorrect is returned when entropy has the incorrect checksum.
 	ErrChecksumIncorrect = errors.New("checksum incorrect")
+
+	// ErrWordListInvalid is returned when a custom word list is malformed.
+	ErrWordListInvalid = errors.New("word list must contain exactly 2048 unique non-empty words")
 )
 
 func init() {
-	SetWordList(wordlists.English)
+	if err := SetWordList(wordlists.English); err != nil {
+		panic(err)
+	}
 }
 
-// SetWordList sets the list of words to use for mnemonics. Currently the list
-// that is set is used package-wide.
-func SetWordList(list []string) {
-	wordList = list
-	wordMap = map[string]int{}
-	for i, v := range wordList {
-		wordMap[v] = i
+// SetWordList sets the package-wide list of words to use for mnemonics. The
+// list must contain exactly 2048 unique non-empty words.
+func SetWordList(list []string) error {
+	words := append([]string(nil), list...)
+	if len(words) != 2048 {
+		return ErrWordListInvalid
 	}
+
+	indexes := make(map[string]int, len(words))
+	for i, v := range words {
+		if v == "" {
+			return ErrWordListInvalid
+		}
+		if _, exists := indexes[v]; exists {
+			return ErrWordListInvalid
+		}
+		indexes[v] = i
+	}
+
+	wordListMu.Lock()
+	defer wordListMu.Unlock()
+	wordList = words
+	wordMap = indexes
+	return nil
 }
 
 // GetWordList gets the list of words to use for mnemonics.
 func GetWordList() []string {
-	return wordList
+	wordListMu.RLock()
+	defer wordListMu.RUnlock()
+	return append([]string(nil), wordList...)
 }
 
 // GetWordIndex gets word index in wordMap.
 func GetWordIndex(word string) (int, bool) {
+	wordListMu.RLock()
+	defer wordListMu.RUnlock()
 	idx, ok := wordMap[word]
 	return idx, ok
+}
+
+func wordListSnapshot() ([]string, map[string]int) {
+	wordListMu.RLock()
+	defer wordListMu.RUnlock()
+	return wordList, wordMap
 }
 
 // NewEntropy will create random entropy bytes
@@ -112,6 +146,11 @@ func NewEntropy(bitSize int) ([]byte, error) {
 // and returns the input entropy used to generate the given mnemonic.
 // An error is returned if the given mnemonic is invalid.
 func EntropyFromMnemonic(mnemonic string) ([]byte, error) {
+	_, indexes := wordListSnapshot()
+	return entropyFromMnemonic(mnemonic, indexes)
+}
+
+func entropyFromMnemonic(mnemonic string, indexes map[string]int) ([]byte, error) {
 	mnemonicSlice, isValid := splitMnemonicWords(mnemonic)
 	if !isValid {
 		return nil, ErrInvalidMnemonic
@@ -120,7 +159,7 @@ func EntropyFromMnemonic(mnemonic string) ([]byte, error) {
 	// Decode the words into a big.Int.
 	b := big.NewInt(0)
 	for _, v := range mnemonicSlice {
-		index, found := wordMap[v]
+		index, found := indexes[v]
 		if found == false {
 			return nil, fmt.Errorf("word `%v` not found in reverse map", v)
 		}
@@ -162,6 +201,8 @@ func EntropyFromMnemonic(mnemonic string) ([]byte, error) {
 // the given entropy.
 // If the provide entropy is invalid, an error will be returned.
 func NewMnemonic(entropy []byte) (string, error) {
+	wordsList, _ := wordListSnapshot()
+
 	// Compute some lengths for convenience.
 	entropyBitLength := len(entropy) * 8
 	checksumBitLength := entropyBitLength / 32
@@ -199,7 +240,7 @@ func NewMnemonic(entropy []byte) (string, error) {
 		wordBytes := padByteSlice(word.Bytes(), 2)
 
 		// Convert bytes to an index and add that word to the list.
-		words[i] = wordList[binary.BigEndian.Uint16(wordBytes)]
+		words[i] = wordsList[binary.BigEndian.Uint16(wordBytes)]
 	}
 
 	return strings.Join(words, " "), nil
@@ -209,6 +250,7 @@ func NewMnemonic(entropy []byte) (string, error) {
 // suitable for creating another mnemonic.
 // An error is returned if the mnemonic is invalid.
 func MnemonicToByteArray(mnemonic string, raw ...bool) ([]byte, error) {
+	_, indexes := wordListSnapshot()
 	var (
 		mnemonicSlice    = strings.Split(mnemonic, " ")
 		entropyBitSize   = len(mnemonicSlice) * 11
@@ -219,7 +261,7 @@ func MnemonicToByteArray(mnemonic string, raw ...bool) ([]byte, error) {
 
 	// Pre validate that the mnemonic is well formed and only contains words that
 	// are present in the word list.
-	if !IsMnemonicValid(mnemonic) {
+	if !isMnemonicValid(mnemonic, indexes) {
 		return nil, ErrInvalidMnemonic
 	}
 
@@ -227,7 +269,7 @@ func MnemonicToByteArray(mnemonic string, raw ...bool) ([]byte, error) {
 	checksummedEntropy := big.NewInt(0)
 	modulo := big.NewInt(2048)
 	for _, v := range mnemonicSlice {
-		index := big.NewInt(int64(wordMap[v]))
+		index := big.NewInt(int64(indexes[v]))
 		checksummedEntropy.Mul(checksummedEntropy, modulo)
 		checksummedEntropy.Add(checksummedEntropy, index)
 	}
@@ -293,7 +335,12 @@ func newSeed(mnemonic string, password string, normalize bool) []byte {
 // Validity is determined by both the number of words being appropriate,
 // and that all the words in the mnemonic are present in the word list.
 func IsMnemonicValid(mnemonic string) bool {
-	_, err := EntropyFromMnemonic(mnemonic)
+	_, indexes := wordListSnapshot()
+	return isMnemonicValid(mnemonic, indexes)
+}
+
+func isMnemonicValid(mnemonic string, indexes map[string]int) bool {
+	_, err := entropyFromMnemonic(mnemonic, indexes)
 	return err == nil
 }
 

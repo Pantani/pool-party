@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha512"
 	"encoding/hex"
+	"sync"
 	"testing"
 
 	"golang.org/x/crypto/pbkdf2"
@@ -19,6 +20,109 @@ type vector struct {
 
 func TestGetWordList(t *testing.T) {
 	assertEqualStringSlices(t, wordlists.English, GetWordList())
+}
+
+func TestGetWordListReturnsCopy(t *testing.T) {
+	t.Cleanup(func() {
+		assertNil(t, SetWordList(wordlists.English))
+	})
+
+	words := GetWordList()
+	words[0] = "mutated"
+
+	got := GetWordList()
+	assertEqualString(t, "abandon", got[0])
+}
+
+func TestSetWordListCopiesInput(t *testing.T) {
+	t.Cleanup(func() {
+		assertNil(t, SetWordList(wordlists.English))
+	})
+
+	words := append([]string(nil), wordlists.English...)
+	assertNil(t, SetWordList(words))
+	words[0] = "mutated"
+
+	got := GetWordList()
+	assertEqualString(t, "abandon", got[0])
+
+	idx, ok := GetWordIndex("abandon")
+	assertTrue(t, ok)
+	assertEqual(t, idx, 0)
+
+	_, ok = GetWordIndex("mutated")
+	assertFalse(t, ok)
+}
+
+func TestSetWordListRejectsMalformedLists(t *testing.T) {
+	t.Cleanup(func() {
+		assertNil(t, SetWordList(wordlists.English))
+	})
+
+	for _, tc := range []struct {
+		name string
+		list []string
+	}{
+		{name: "nil", list: nil},
+		{name: "short", list: wordlists.English[:2047]},
+		{name: "blank word", list: wordListWithMutation(10, "")},
+		{name: "duplicate word", list: wordListWithMutation(10, wordlists.English[0])},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := SetWordList(tc.list)
+			assertEqual(t, err, ErrWordListInvalid)
+
+			got := GetWordList()
+			assertEqualString(t, "abandon", got[0])
+			assertEqual(t, len(got), 2048)
+		})
+	}
+}
+
+func TestWordListConcurrentAccessIsRaceSafe(t *testing.T) {
+	t.Cleanup(func() {
+		assertNil(t, SetWordList(wordlists.English))
+	})
+
+	alternate := append([]string(nil), wordlists.English...)
+	alternate[0], alternate[1] = alternate[1], alternate[0]
+	wordLists := [][]string{
+		wordlists.English,
+		alternate,
+	}
+	entropy := make([]byte, 16)
+	mnemonic := "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func(offset int) {
+			defer wg.Done()
+			for j := 0; j < 1000; j++ {
+				_ = SetWordList(wordLists[(offset+j)%len(wordLists)])
+			}
+		}(i)
+	}
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 1000; j++ {
+				_, _ = NewMnemonic(entropy)
+				_, _ = EntropyFromMnemonic(mnemonic)
+				_, _ = MnemonicToByteArray(mnemonic)
+				_ = GetWordList()
+				_, _ = GetWordIndex("abandon")
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func wordListWithMutation(index int, word string) []string {
+	words := append([]string(nil), wordlists.English...)
+	words[index] = word
+	return words
 }
 
 func TestGetWordIndex(t *testing.T) {

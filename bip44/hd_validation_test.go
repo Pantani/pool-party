@@ -7,7 +7,7 @@ import (
 	"github.com/btcsuite/btcd/chaincfg"
 )
 
-func TestGenerateWalletsRejectsInvalidRanges(t *testing.T) {
+func TestGeneratePrivateWalletsRejectsInvalidRanges(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		start int
@@ -19,7 +19,7 @@ func TestGenerateWalletsRejectsInvalidRanges(t *testing.T) {
 		{name: "range crosses hardened address index", start: int(hdkeychain.HardenedKeyStart) - 1, qty: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			account, err := GenerateWallets(Ethereum, mnemonic, "", tc.start, tc.qty)
+			account, err := GeneratePrivateWallets(Ethereum, mnemonic, "", tc.start, tc.qty)
 			if err == nil {
 				t.Fatal("expected invalid range error")
 			}
@@ -30,10 +30,10 @@ func TestGenerateWalletsRejectsInvalidRanges(t *testing.T) {
 	}
 }
 
-func TestGenerateWalletsAllowsEmptyRange(t *testing.T) {
-	account, err := GenerateWallets(Ethereum, mnemonic, "", 0, 0)
+func TestGeneratePrivateWalletsAllowsEmptyRange(t *testing.T) {
+	account, err := GeneratePrivateWallets(Ethereum, mnemonic, "", 0, 0)
 	if err != nil {
-		t.Fatalf("GenerateWallets returned error: %v", err)
+		t.Fatalf("GeneratePrivateWallets returned error: %v", err)
 	}
 	if account == nil {
 		t.Fatal("expected account")
@@ -43,15 +43,15 @@ func TestGenerateWalletsAllowsEmptyRange(t *testing.T) {
 	}
 }
 
-func TestGenerateWalletsDoesNotMutateMainNetParams(t *testing.T) {
+func TestGeneratePrivateWalletsDoesNotMutateMainNetParams(t *testing.T) {
 	original := chaincfg.MainNetParams
 	defer func() {
 		chaincfg.MainNetParams = original
 	}()
 
-	_, err := GenerateWallets(Litecoin, mnemonic, "", 0, 1)
+	_, err := GeneratePrivateWallets(Litecoin, mnemonic, "", 0, 1)
 	if err != nil {
-		t.Fatalf("GenerateWallets returned error: %v", err)
+		t.Fatalf("GeneratePrivateWallets returned error: %v", err)
 	}
 
 	if chaincfg.MainNetParams.PubKeyHashAddrID != original.PubKeyHashAddrID {
