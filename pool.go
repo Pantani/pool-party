@@ -12,6 +12,17 @@ type Pool struct {
 	passphrase string
 }
 
+func (p *Pool) String() string {
+	if p == nil {
+		return "Pool<nil>"
+	}
+	return "Pool{coin:" + string(p.coin) + " mnemonic:<redacted> passphrase:<redacted>}"
+}
+
+func (p *Pool) GoString() string {
+	return p.String()
+}
+
 func NewPool(coin bip44.Coin) *Pool {
 	return &Pool{
 		coin: coin,
@@ -50,6 +61,19 @@ func (p *Pool) GenerateAddressPool(start, length int) (bip44.Addresses, error) {
 	account, err := bip44.GenerateWallets(p.coin, p.mnemonic, p.passphrase, start, length)
 	if err != nil {
 		return nil, errors.E(err, "error to generate bip44 wallets", errors.Params{"coin": p.coin, "start": start, "length": length})
+	}
+	return account.Addresses, nil
+}
+
+// GeneratePublicAddressPool generates addresses without returning private keys
+// or extended key material.
+func (p *Pool) GeneratePublicAddressPool(start, length int) (bip44.PublicAddresses, error) {
+	if len(p.mnemonic) == 0 {
+		return nil, errors.E("empty mnemonic")
+	}
+	account, err := bip44.GeneratePublicWallets(p.coin, p.mnemonic, p.passphrase, start, length)
+	if err != nil {
+		return nil, errors.E(err, "error to generate public bip44 wallets", errors.Params{"coin": p.coin, "start": start, "length": length})
 	}
 	return account.Addresses, nil
 }
