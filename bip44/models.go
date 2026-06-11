@@ -1,8 +1,8 @@
 package bip44
 
 import (
-	"github.com/btcsuite/btcd/btcec"
-	"github.com/btcsuite/btcutil/hdkeychain"
+	"github.com/btcsuite/btcd/btcec/v2"
+	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 )
 
 type Addresses []Address
@@ -14,6 +14,26 @@ type Address struct {
 	Index   int
 }
 
+func (addresses Addresses) Public() PublicAddresses {
+	public := make(PublicAddresses, len(addresses))
+	for i, address := range addresses {
+		public[i] = PublicAddress{
+			Address: address.Address,
+			Pubkey:  address.Pubkey,
+			Index:   address.Index,
+		}
+	}
+	return public
+}
+
+type PublicAddresses []PublicAddress
+
+type PublicAddress struct {
+	Address string
+	Pubkey  string
+	Index   int
+}
+
 type Account struct {
 	Coin       string
 	CoinType   int
@@ -22,6 +42,12 @@ type Account struct {
 	Masterkey  *btcec.PrivateKey
 	Addresses  Addresses
 	PrivateKey string
+}
+
+type PublicAccount struct {
+	Coin      string
+	CoinType  int
+	Addresses PublicAddresses
 }
 
 type Wallet struct {

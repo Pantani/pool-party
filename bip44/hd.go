@@ -6,25 +6,29 @@ import (
 
 	"github.com/Pantani/errors"
 	log "github.com/Pantani/logger"
-	"github.com/btcsuite/btcd/btcec"
+	"github.com/btcsuite/btcd/btcec/v2"
+	"github.com/btcsuite/btcd/btcutil"
+	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
-	"github.com/btcsuite/btcutil"
-	"github.com/btcsuite/btcutil/hdkeychain"
 	"github.com/ethereum/go-ethereum/crypto"
 )
 
 // bip44 creates a bip44 with count receive addresses, based on pkb (bip39 key)
 // m/44'/cointype'/0'/0/i
 func bip44(coin *Altcoin, start, qty int, pkb []byte) (*Account, error) {
+	if err := validateAddressRange(start, qty); err != nil {
+		return nil, err
+	}
+
 	account := &Account{Coin: coin.Name, CoinType: coin.CoinType}
-	net := &chaincfg.MainNetParams
+	net := chaincfg.MainNetParams
 
 	// cointype as specified in https://github.com/satoshilabs/slips/blob/master/slip-0044.md
 	net.PubKeyHashAddrID = coin.PubKeyHashAddrID
 	net.PrivateKeyID = coin.PrivateKeyID
 
 	// See https://github.com/bitcoin/bips/blob/master/bip-0044.mediawiki
-	ext, err := hdkeychain.NewMaster(pkb, net)
+	ext, err := hdkeychain.NewMaster(pkb, &net)
 	if err != nil {
 		return nil, err
 	}
@@ -35,19 +39,19 @@ func bip44(coin *Altcoin, start, qty int, pkb []byte) (*Account, error) {
 	// extended key is a private extended key (as determined by the IsPrivate
 	// function), a private extended key will be derived.  Otherwise, the derived
 	// extended key will be also be a public extended key.
-	purpose, err := ext.Child(44 + hdkeychain.HardenedKeyStart)
+	purpose, err := ext.Derive(44 + hdkeychain.HardenedKeyStart)
 	if err != nil {
 		return nil, err
 	}
 
 	// m/44'/altcointype'
-	coinType, err := purpose.Child(uint32(coin.CoinType) + hdkeychain.HardenedKeyStart)
+	coinType, err := purpose.Derive(uint32(coin.CoinType) + hdkeychain.HardenedKeyStart)
 	if err != nil {
 		return nil, err
 	}
 
 	// m/44'/altcointype'/0'
-	acct0, err := coinType.Child(0 + hdkeychain.HardenedKeyStart)
+	acct0, err := coinType.Derive(0 + hdkeychain.HardenedKeyStart)
 	if err != nil {
 		return nil, err
 	}
@@ -58,16 +62,16 @@ func bip44(coin *Altcoin, start, qty int, pkb []byte) (*Account, error) {
 	// m/44'/altcointype'/0'/0
 	// 0 = external accounts for receive addresses
 	// 1 = internal accounts for change
-	acct0External, err := acct0.Child(0)
+	acct0External, err := acct0.Derive(0)
 	if err != nil {
 		return nil, err
 	}
 	account.External = acct0External
 
 	for i := start; i < (start + qty); i++ {
-		receive, err := acct0External.Child(uint32(i))
+		receive, err := acct0External.Derive(uint32(i))
 		if err != nil {
-			log.Error(err, "Failed to create receive address", log.Params{"i": i})
+			log.Error(err, "Failed to create receive address", log.Params{"coin": coin.Name, "i": i})
 			continue
 		}
 		// ECPrivKey converts the extended key to a btcec private key and returns it.
@@ -76,14 +80,14 @@ func bip44(coin *Altcoin, start, qty int, pkb []byte) (*Account, error) {
 		// error will be returned if this function is called on a public extended key.
 		privk, err := receive.ECPrivKey()
 		if err != nil {
-			log.Error(err, "converts the extended key to a private key failed", log.Params{"i": i, "receive": receive})
+			log.Error(err, "converts the extended key to a private key failed", log.Params{"coin": coin.Name, "i": i})
 			continue
 		}
 
 		// ECPubKey converts the extended key to a btcec public key and returns it.
 		pubk, err := receive.ECPubKey()
 		if err != nil {
-			log.Error(err, "converts the extended key to a public key failed", log.Params{"i": i, "receive": receive})
+			log.Error(err, "converts the extended key to a public key failed", log.Params{"coin": coin.Name, "i": i})
 			continue
 		}
 
@@ -106,9 +110,9 @@ func bip44(coin *Altcoin, start, qty int, pkb []byte) (*Account, error) {
 
 		// Address converts the extended key to a standard bitcoin pay-to-pubkey-hash
 		// address for the passed network.
-		address, err := receive.Address(net)
+		address, err := receive.Address(&net)
 		if err != nil {
-			log.Error(err, "address conversion failed", log.Params{"i": i, "receive": receive, "net": net})
+			log.Error(err, "address conversion failed", log.Params{"coin": coin.Name, "i": i})
 			continue
 		}
 
@@ -116,9 +120,9 @@ func bip44(coin *Altcoin, start, qty int, pkb []byte) (*Account, error) {
 		// as a string encoded in the Wallet Import Format.  The compress argument
 		// specifies whether the address intended to be imported or exported was created
 		// by serializing the public key compressed rather than uncompressed.
-		wif, err := btcutil.NewWIF(privk, net, true)
+		wif, err := btcutil.NewWIF(privk, &net, true)
 		if err != nil {
-			log.Error(err, "creates a new WIF structure failed", log.Params{"i": i, "receive": receive, "net": net})
+			log.Error(err, "creates a new WIF structure failed", log.Params{"coin": coin.Name, "i": i})
 			continue
 		}
 		account.Addresses = append(account.Addresses,
@@ -135,6 +139,9 @@ func bip44(coin *Altcoin, start, qty int, pkb []byte) (*Account, error) {
 func GenerateWallets(coin Coin, mnemonic, passphrase string, start, qty int) (*Account, error) {
 	if _, ok := CoinList[coin]; !ok {
 		return nil, errors.E("Invalid coin", errors.Params{"coin": coin})
+	}
+	if err := validateAddressRange(start, qty); err != nil {
+		return nil, err
 	}
 	var (
 		pk  *btcec.PrivateKey
@@ -164,7 +171,7 @@ func GenerateWallets(coin Coin, mnemonic, passphrase string, start, qty int) (*A
 
 	// PrivKeyFromBytes returns a private and public key for `curve' based on the
 	// private key passed as an argument as a byte slice.
-	pk, _ = btcec.PrivKeyFromBytes(btcec.S256(), pkb)
+	pk, _ = btcec.PrivKeyFromBytes(pkb)
 	// we have to specify a net (use the mainnet (bitcoin) for now)
 	net := &chaincfg.MainNetParams
 
@@ -182,4 +189,36 @@ func GenerateWallets(coin Coin, mnemonic, passphrase string, start, qty int) (*A
 	account.PrivateKey = hex.EncodeToString(pk.Serialize())
 	account.Masterkey = pk
 	return account, nil
+}
+
+func GeneratePublicWallets(coin Coin, mnemonic, passphrase string, start, qty int) (*PublicAccount, error) {
+	account, err := GenerateWallets(coin, mnemonic, passphrase, start, qty)
+	if err != nil {
+		return nil, err
+	}
+	return &PublicAccount{
+		Coin:      account.Coin,
+		CoinType:  account.CoinType,
+		Addresses: account.Addresses.Public(),
+	}, nil
+}
+
+func validateAddressRange(start, qty int) error {
+	if start < 0 {
+		return errors.E("invalid address range", errors.Params{"start": start, "qty": qty})
+	}
+	if qty < 0 {
+		return errors.E("invalid address range", errors.Params{"start": start, "qty": qty})
+	}
+	if qty == 0 {
+		return nil
+	}
+
+	startIndex := uint64(start)
+	qtyCount := uint64(qty)
+	maxNonHardenedIndex := uint64(hdkeychain.HardenedKeyStart)
+	if startIndex >= maxNonHardenedIndex || qtyCount > maxNonHardenedIndex-startIndex {
+		return errors.E("address range crosses hardened BIP44 address index", errors.Params{"start": start, "qty": qty, "max": maxNonHardenedIndex - 1})
+	}
+	return nil
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/tyler-smith/go-bip39/wordlists"
 	"golang.org/x/crypto/pbkdf2"
+	"golang.org/x/text/unicode/norm"
 )
 
 var (
@@ -264,9 +265,28 @@ func NewSeedWithErrorChecking(mnemonic string, password string) ([]byte, error) 
 }
 
 // NewSeed creates a hashed seed output given a provided string and password.
+// Both the mnemonic and password are normalized to UTF-8 NFKD form before
+// PBKDF2-HMAC-SHA512 derivation, as required by BIP39.
 // No checking is performed to validate that the string provided is a valid mnemonic.
 func NewSeed(mnemonic string, password string) []byte {
-	return pbkdf2.Key([]byte(mnemonic), []byte("mnemonic"+password), 2048, 64, sha512.New)
+	return newSeed(mnemonic, password, true)
+}
+
+// NewSeedLegacy creates a hashed seed using the pre-modernization behavior.
+// It does not apply Unicode normalization and exists only for recovering
+// wallets created by older Pool Party releases with non-ASCII mnemonic or
+// password input. Prefer NewSeed for new wallets.
+func NewSeedLegacy(mnemonic string, password string) []byte {
+	return newSeed(mnemonic, password, false)
+}
+
+func newSeed(mnemonic string, password string, normalize bool) []byte {
+	salt := "mnemonic" + password
+	if normalize {
+		mnemonic = norm.NFKD.String(mnemonic)
+		salt = norm.NFKD.String(salt)
+	}
+	return pbkdf2.Key([]byte(mnemonic), []byte(salt), 2048, 64, sha512.New)
 }
 
 // IsMnemonicValid attempts to verify that the provided mnemonic is valid.

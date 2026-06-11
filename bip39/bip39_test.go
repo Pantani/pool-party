@@ -2,8 +2,11 @@ package bip39
 
 import (
 	"crypto/rand"
+	"crypto/sha512"
 	"encoding/hex"
 	"testing"
+
+	"golang.org/x/crypto/pbkdf2"
 
 	"github.com/tyler-smith/go-bip39/wordlists"
 )
@@ -59,6 +62,39 @@ func TestNewSeedWithErrorCheckingInvalidMnemonics(t *testing.T) {
 		_, err := NewSeedWithErrorChecking(vector.mnemonic, "TREZOR")
 		assertNotNil(t, err)
 	}
+}
+
+func TestNewSeedNormalizesMnemonicAndPassword(t *testing.T) {
+	composedMnemonic := "café abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+	decomposedMnemonic := "cafe\u0301 abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+	composedPassword := "TREZOR-é"
+	decomposedPassword := "TREZOR-e\u0301"
+
+	composedSeed := NewSeed(composedMnemonic, composedPassword)
+	decomposedSeed := NewSeed(decomposedMnemonic, decomposedPassword)
+
+	assertEqualByteSlices(t, composedSeed, decomposedSeed)
+}
+
+func TestNewSeedLegacyPreservesRawMnemonicAndPassword(t *testing.T) {
+	composedMnemonic := "café abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+	decomposedMnemonic := "cafe\u0301 abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+	composedPassword := "TREZOR-é"
+	decomposedPassword := "TREZOR-e\u0301"
+
+	legacyComposed := NewSeedLegacy(composedMnemonic, composedPassword)
+	legacyDecomposed := NewSeedLegacy(decomposedMnemonic, decomposedPassword)
+	expectedRawSeed := pbkdf2.Key(
+		[]byte(composedMnemonic),
+		[]byte("mnemonic"+composedPassword),
+		2048,
+		64,
+		sha512.New,
+	)
+
+	assertEqualByteSlices(t, expectedRawSeed, legacyComposed)
+	assertFalse(t, compareByteSlices(legacyComposed, legacyDecomposed))
+	assertFalse(t, compareByteSlices(NewSeed(composedMnemonic, composedPassword), legacyComposed))
 }
 
 func TestIsMnemonicValid(t *testing.T) {
