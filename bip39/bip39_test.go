@@ -24,7 +24,7 @@ func TestGetWordList(t *testing.T) {
 
 func TestGetWordListReturnsCopy(t *testing.T) {
 	t.Cleanup(func() {
-		SetWordList(wordlists.English)
+		assertNil(t, SetWordList(wordlists.English))
 	})
 
 	words := GetWordList()
@@ -36,11 +36,11 @@ func TestGetWordListReturnsCopy(t *testing.T) {
 
 func TestSetWordListCopiesInput(t *testing.T) {
 	t.Cleanup(func() {
-		SetWordList(wordlists.English)
+		assertNil(t, SetWordList(wordlists.English))
 	})
 
 	words := append([]string(nil), wordlists.English...)
-	SetWordList(words)
+	assertNil(t, SetWordList(words))
 	words[0] = "mutated"
 
 	got := GetWordList()
@@ -54,9 +54,34 @@ func TestSetWordListCopiesInput(t *testing.T) {
 	assertFalse(t, ok)
 }
 
+func TestSetWordListRejectsMalformedLists(t *testing.T) {
+	t.Cleanup(func() {
+		assertNil(t, SetWordList(wordlists.English))
+	})
+
+	for _, tc := range []struct {
+		name string
+		list []string
+	}{
+		{name: "nil", list: nil},
+		{name: "short", list: wordlists.English[:2047]},
+		{name: "blank word", list: wordListWithMutation(10, "")},
+		{name: "duplicate word", list: wordListWithMutation(10, wordlists.English[0])},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := SetWordList(tc.list)
+			assertEqual(t, err, ErrWordListInvalid)
+
+			got := GetWordList()
+			assertEqualString(t, "abandon", got[0])
+			assertEqual(t, len(got), 2048)
+		})
+	}
+}
+
 func TestWordListConcurrentAccessIsRaceSafe(t *testing.T) {
 	t.Cleanup(func() {
-		SetWordList(wordlists.English)
+		assertNil(t, SetWordList(wordlists.English))
 	})
 
 	alternate := append([]string(nil), wordlists.English...)
@@ -74,7 +99,7 @@ func TestWordListConcurrentAccessIsRaceSafe(t *testing.T) {
 		go func(offset int) {
 			defer wg.Done()
 			for j := 0; j < 1000; j++ {
-				SetWordList(wordLists[(offset+j)%len(wordLists)])
+				_ = SetWordList(wordLists[(offset+j)%len(wordLists)])
 			}
 		}(i)
 	}
@@ -92,6 +117,12 @@ func TestWordListConcurrentAccessIsRaceSafe(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func wordListWithMutation(index int, word string) []string {
+	words := append([]string(nil), wordlists.English...)
+	words[index] = word
+	return words
 }
 
 func TestGetWordIndex(t *testing.T) {

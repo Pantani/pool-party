@@ -58,10 +58,10 @@ func main() {
 
 ## Exporting Private Keys
 
-`GenerateAddressPool` and `bip44.GenerateWallets` return private key material. Use them only when you explicitly need exportable private keys.
+`GeneratePrivateAddressPool` and `bip44.GeneratePrivateWallets` return private key material. Use them only when you explicitly need exportable private keys.
 
 ```go
-addresses, err := pool.GenerateAddressPool(0, 1)
+addresses, err := pool.GeneratePrivateAddressPool(0, 1)
 if err != nil {
 	log.Fatal(err)
 }
@@ -120,6 +120,10 @@ legacySeed := bip39.NewSeedLegacy(mnemonic, passphrase)
 ```
 
 Use the seed that reproduces the known address history, then migrate operational tooling to `NewSeed` for new wallets.
+
+## Custom BIP39 Word Lists
+
+`bip39.SetWordList` accepts only well-formed BIP39 word lists: exactly 2048 unique non-empty words. It returns `bip39.ErrWordListInvalid` and leaves the active word list unchanged when validation fails.
 
 ## Development
 

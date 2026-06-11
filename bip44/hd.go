@@ -136,7 +136,7 @@ func bip44(coin *Altcoin, start, qty int, pkb []byte) (*Account, error) {
 	return account, nil
 }
 
-func GenerateWallets(coin Coin, mnemonic, passphrase string, start, qty int) (*Account, error) {
+func GeneratePrivateWallets(coin Coin, mnemonic, passphrase string, start, qty int) (*Account, error) {
 	if _, ok := CoinList[coin]; !ok {
 		return nil, errors.E("Invalid coin", errors.Params{"coin": coin})
 	}
@@ -192,7 +192,7 @@ func GenerateWallets(coin Coin, mnemonic, passphrase string, start, qty int) (*A
 }
 
 func GeneratePublicWallets(coin Coin, mnemonic, passphrase string, start, qty int) (*PublicAccount, error) {
-	account, err := GenerateWallets(coin, mnemonic, passphrase, start, qty)
+	account, err := GeneratePrivateWallets(coin, mnemonic, passphrase, start, qty)
 	if err != nil {
 		return nil, err
 	}

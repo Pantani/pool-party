@@ -69,18 +69,33 @@ var (
 
 	// ErrChecksumIncorrect is returned when entropy has the incorrect checksum.
 	ErrChecksumIncorrect = errors.New("checksum incorrect")
+
+	// ErrWordListInvalid is returned when a custom word list is malformed.
+	ErrWordListInvalid = errors.New("word list must contain exactly 2048 unique non-empty words")
 )
 
 func init() {
-	SetWordList(wordlists.English)
+	if err := SetWordList(wordlists.English); err != nil {
+		panic(err)
+	}
 }
 
-// SetWordList sets the list of words to use for mnemonics. Currently the list
-// that is set is used package-wide.
-func SetWordList(list []string) {
+// SetWordList sets the package-wide list of words to use for mnemonics. The
+// list must contain exactly 2048 unique non-empty words.
+func SetWordList(list []string) error {
 	words := append([]string(nil), list...)
+	if len(words) != 2048 {
+		return ErrWordListInvalid
+	}
+
 	indexes := make(map[string]int, len(words))
 	for i, v := range words {
+		if v == "" {
+			return ErrWordListInvalid
+		}
+		if _, exists := indexes[v]; exists {
+			return ErrWordListInvalid
+		}
 		indexes[v] = i
 	}
 
@@ -88,6 +103,7 @@ func SetWordList(list []string) {
 	defer wordListMu.Unlock()
 	wordList = words
 	wordMap = indexes
+	return nil
 }
 
 // GetWordList gets the list of words to use for mnemonics.

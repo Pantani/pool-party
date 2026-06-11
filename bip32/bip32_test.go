@@ -187,9 +187,10 @@ func TestB58SerializeUnserialize(t *testing.T) {
 		seed   []byte
 		base58 string
 	}{
-		{[]byte{}, "xprv9s21ZrQH143K4YUcKrp6cVxQaX59ZFkN6MFdeZjt8CHVYNs55xxQSvZpHWfojWMv6zgjmzopCyWPSFAnV4RU33J4pwCcnhsB4R4mPEnTsMC"},
-		{[]byte{1}, "xprv9s21ZrQH143K3YSbAXLMPCzJso5QAarQksAGc5rQCyZCBfw4Rj2PqVLFNgezSBhktYkiL3Ta2stLPDF9yZtLMaxk6Spiqh3DNFG8p8MVeEC"},
-		{[]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 0}, "xprv9s21ZrQH143K2hKT3jMKPFEcQLbx2XD55NtqQA7B4C5U9mTZY7gBeCdoFgurN4pxkQshzP8AQhBmUNgAo5djj5FzvUFh5pKH6wcRMSXVuc1"},
+		{
+			[]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
+			"xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi",
+		},
 	}
 
 	for _, test := range tests {
@@ -197,6 +198,11 @@ func TestB58SerializeUnserialize(t *testing.T) {
 		assert.NoError(t, err)
 		assertKeySerialization(t, key, test.base58)
 	}
+}
+
+func TestNewMasterKeyRejectsNonStandardSeedLength(t *testing.T) {
+	_, err := NewMasterKey([]byte{1, 2, 3})
+	assert.Error(t, err)
 }
 
 func TestDeserializingInvalidStrings(t *testing.T) {
@@ -218,7 +224,7 @@ func TestDeserializingInvalidStrings(t *testing.T) {
 }
 
 func TestCantCreateHardenedPublicChild(t *testing.T) {
-	key, err := NewMasterKey([]byte{})
+	key, err := NewMasterKey([]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15})
 	assert.NoError(t, err)
 
 	// Test that it works for private keys

@@ -234,7 +234,7 @@ func standardRentAddresses() Addresses {
 	}
 }
 
-func TestGenerateWallets(t *testing.T) {
+func TestGeneratePrivateWallets(t *testing.T) {
 	type args struct {
 		seedwords string
 		password  string
@@ -283,16 +283,16 @@ func TestGenerateWallets(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := GenerateWallets(tt.args.coin, tt.args.seedwords, tt.args.password, tt.args.start, tt.args.qty)
+			got, err := GeneratePrivateWallets(tt.args.coin, tt.args.seedwords, tt.args.password, tt.args.start, tt.args.qty)
 			if (err != nil) != tt.wantErr {
-				t.Errorf("GenerateWallets() error = %v, wantErr %v", err, tt.wantErr)
+				t.Errorf("GeneratePrivateWallets() error = %v, wantErr %v", err, tt.wantErr)
 				return
 			}
 			if got.CoinType != tt.want.CoinType {
-				t.Errorf("GenerateWallets() CoinType = %d, want %d", got.CoinType, tt.want.CoinType)
+				t.Errorf("GeneratePrivateWallets() CoinType = %d, want %d", got.CoinType, tt.want.CoinType)
 			}
 			if got.PrivateKey != tt.want.PrivateKey {
-				t.Errorf("GenerateWallets() PrivateKey = %v, want %v", got.PrivateKey, tt.want.PrivateKey)
+				t.Errorf("GeneratePrivateWallets() PrivateKey = %v, want %v", got.PrivateKey, tt.want.PrivateKey)
 			}
 			assertAddresses(t, got.Addresses, tt.want.Addresses, tt.args.start)
 		})
@@ -322,7 +322,7 @@ func assertAddresses(t *testing.T, got, want Addresses, start int) {
 	}
 }
 
-func TestGenerateWalletsWithWrongMnemonic(t *testing.T) {
+func TestGeneratePrivateWalletsWithWrongMnemonic(t *testing.T) {
 	type args struct {
 		mnemonic   string
 		passphrase string
@@ -354,9 +354,9 @@ func TestGenerateWalletsWithWrongMnemonic(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := GenerateWallets(tt.args.coin, tt.args.mnemonic, tt.args.passphrase, tt.args.start, tt.args.qty)
+			_, err := GeneratePrivateWallets(tt.args.coin, tt.args.mnemonic, tt.args.passphrase, tt.args.start, tt.args.qty)
 			if (err != nil) != tt.wantErr {
-				t.Errorf("GenerateWallets() error = %v, wantErr %v", err, tt.wantErr)
+				t.Errorf("GeneratePrivateWallets() error = %v, wantErr %v", err, tt.wantErr)
 				return
 			}
 		})

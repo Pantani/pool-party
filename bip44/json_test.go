@@ -24,10 +24,10 @@ func TestGeneratePublicWalletsJSONOmitsSensitiveFields(t *testing.T) {
 	}
 }
 
-func TestGenerateWalletsJSONKeepsPrivateCompatibilityFields(t *testing.T) {
-	account, err := GenerateWallets(Ethereum, mnemonic, "", 0, 1)
+func TestGeneratePrivateWalletsJSONKeepsPrivateCompatibilityFields(t *testing.T) {
+	account, err := GeneratePrivateWallets(Ethereum, mnemonic, "", 0, 1)
 	if err != nil {
-		t.Fatalf("GenerateWallets returned error: %v", err)
+		t.Fatalf("GeneratePrivateWallets returned error: %v", err)
 	}
 
 	raw, err := json.Marshal(account)

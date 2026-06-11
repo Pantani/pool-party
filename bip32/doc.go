@@ -1,6 +1,7 @@
-// Package bip32 contains Pool Party's legacy internal BIP32 implementation.
+// Package bip32 provides Pool Party's BIP32 compatibility surface.
 //
-// Deprecated: use github.com/btcsuite/btcd/btcutil/hdkeychain for BIP32
-// derivation and extended-key serialization. This package is retained only for
-// backward compatibility and historical test vectors.
+// New BIP32 code should use github.com/btcsuite/btcd/btcutil/hdkeychain
+// directly. This package is retained for callers that still import Pool Party's
+// historical bip32 package, but its derivation and extended-key serialization
+// are backed by hdkeychain.
 package bip32

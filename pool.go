@@ -52,13 +52,14 @@ func (p *Pool) GenerateMnemonic(bitSize int, passphrase string) error {
 	return err
 }
 
-// GenerateAddressPool generates the address pool based in the index and length
-// It returns the generated addresses and an error if occurs
-func (p *Pool) GenerateAddressPool(start, length int) (bip44.Addresses, error) {
+// GeneratePrivateAddressPool generates the address pool based in the index and
+// length. It returns private key material and should only be used when private
+// key export is explicitly required.
+func (p *Pool) GeneratePrivateAddressPool(start, length int) (bip44.Addresses, error) {
 	if len(p.mnemonic) == 0 {
 		return nil, errors.E("empty mnemonic")
 	}
-	account, err := bip44.GenerateWallets(p.coin, p.mnemonic, p.passphrase, start, length)
+	account, err := bip44.GeneratePrivateWallets(p.coin, p.mnemonic, p.passphrase, start, length)
 	if err != nil {
 		return nil, errors.E(err, "error to generate bip44 wallets", errors.Params{"coin": p.coin, "start": start, "length": length})
 	}
